@@ -1,0 +1,66 @@
+# TEMPORARY incident investigation artifact — remove after the Druid overload investigation.
+# Adjust namespace (metadata.namespace or kubectl apply -n <ns>) to match your cluster.
+#
+# Create the New Relic secret first (do not commit real keys):
+#   kubectl create secret generic new-relic-probe-credentials \
+#     --from-literal=NEW_RELIC_LICENSE_KEY='YOUR_INGEST_LICENSE_KEY' -n default
+# Or apply k8s/newrelic-license-secret.example.yaml after replacing the placeholder.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: druid-metrics-probe
+  namespace: default
+  labels:
+    app: druid-metrics-probe
+    component: incident-probe
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: druid-metrics-probe
+  template:
+    metadata:
+      labels:
+        app: druid-metrics-probe
+        component: incident-probe
+    spec:
+      containers:
+        - name: probe
+          # Replace with your built image before applying.
+          image: REPLACE_WITH_YOUR_REGISTRY/druid-metrics-probe:latest
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: new-relic-probe-credentials
+          env:
+            - name: DRUID_METRICS_URL
+              value: "http://druid-broker:8082/metrics"
+            - name: SCRAPE_INTERVAL_SECONDS
+              value: "30"
+            - name: METRIC_PATTERNS
+              value: "query|failed|running|pending|interrupted|jvm|cpu|gc"
+            - name: HTTP_TIMEOUT_SECONDS
+              value: "5"
+            - name: NEW_RELIC_REGION
+              value: "us"
+            - name: NEW_RELIC_HTTP_TIMEOUT_SECONDS
+              value: "10"
+            # Set true to scrape and forward every sample line (high cardinality / volume).
+            - name: DRUID_METRICS_INCLUDE_ALL
+              value: "false"
+            - name: LOG_RAW_METRICS
+              value: "false"
+            # Optional: override endpoint (otherwise REGION selects US vs EU Metric API).
+            # - name: NEW_RELIC_METRIC_API_URL
+            #   value: "https://metric-api.newrelic.com/metric/v1"
+            # Optional attribute on all metrics:
+            # - name: PROBE_COMPONENT
+            #   value: "broker"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi
